@@ -1,0 +1,1 @@
+"""SSH attack log analyser."""

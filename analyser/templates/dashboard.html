@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>SSH attack log analyser</h1>
+{% if not totals.sessions %}
+<p>There is no data yet. Import a Cowrie log, then reload this page.</p>
+{% else %}
+<p class="muted">{{ totals.first_seen[:10] }} to {{ totals.last_seen[:10] }}, times in UTC</p>
+
+<dl class="tiles">
+  <div><dt>Login attempts</dt><dd>{{ "{:,}".format(totals.attempts) }}</dd></div>
+  <div><dt>IP addresses</dt><dd>{{ "{:,}".format(totals.ips) }}</dd></div>
+  <div><dt>Accepted logins</dt><dd>{{ "{:,}".format(totals.successes) }}</dd></div>
+  <div><dt>Commands recorded</dt><dd>{{ "{:,}".format(totals.commands) }}</dd></div>
+  <div><dt>Relay requests</dt><dd>{{ "{:,}".format(totals.relays) }}</dd></div>
+</dl>
+
+<section>
+  <h2>Login attempts per day</h2>
+  <div class="scroll" tabindex="0" role="region" aria-label="Daily chart">
+    <svg class="columns" width="{{ chart.width }}" height="{{ chart.height + 48 }}"
+         viewBox="0 -24 {{ chart.width }} {{ chart.height + 48 }}" role="img"
+         aria-label="Login attempts per day. The table below has every number.">
+      {% for bar in chart.bars %}
+      <g class="column">
+        <title>{{ bar.label }}: {{ "{:,}".format(bar.count) }} attempts</title>
+        <rect class="hit" x="{{ loop.index0 * chart.step }}" y="-24" width="{{ chart.step }}" height="{{ chart.height + 48 }}"/>
+        {% if bar.height %}{% set r = [4, bar.height]|min %}
+        <path class="bar" d="M{{ bar.x }} {{ chart.height }}V{{ bar.y + r }}q0 -{{ r }} {{ r }} -{{ r }}h{{ chart.bar_width - 2 * r }}q{{ r }} 0 {{ r }} {{ r }}V{{ chart.height }}z"/>{% endif %}
+        <text class="value{% if bar.count == chart.highest %} always{% endif %}" x="{{ bar.middle }}" y="{{ bar.y - 6 }}">{{ "{:,}".format(bar.count) }}</text>
+        <text class="tick" x="{{ bar.middle }}" y="{{ chart.height + 18 }}">{{ bar.label[8:] }}/{{ bar.label[5:7] }}</text>
+      </g>
+      {% endfor %}
+      <line class="axis" x1="0" x2="{{ chart.width }}" y1="{{ chart.height }}" y2="{{ chart.height }}"/>
+    </svg>
+  </div>
+  <details><summary>Show as a table</summary>
+    <table><thead><tr><th>Day</th><th class="number">Attempts</th></tr></thead><tbody>
+    {% for bar in chart.bars %}<tr><td>{{ bar.label }}</td><td class="number">{{ "{:,}".format(bar.count) }}</td></tr>{% endfor %}
+    </tbody></table>
+  </details>
+</section>
+
+<div class="grid">
+{% for title, heading, items in lists %}
+<section>
+  <h2>{{ title }}</h2>
+  <table class="bars"><thead><tr><th>{{ heading }}</th><th><span class="hidden">Share of the largest</span></th><th class="number">Attempts</th></tr></thead><tbody>
+  {% for item in items %}
+  <tr><td><code>{{ item.value|defang or "(empty)" }}</code></td>
+      <td class="track"><svg width="100%" height="12" aria-hidden="true"><rect class="bar" width="{{ item.percent }}%" height="12" rx="4"/><rect class="bar" width="{{ [item.percent, 3]|min }}%" height="12"/></svg></td>
+      <td class="number">{{ "{:,}".format(item.count) }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+</section>
+{% endfor %}
+</div>
+
+<div class="grid two">
+<section>
+  <h2>After an accepted login</h2>
+  <p class="muted">The decoy server lets some logins in on purpose, to record what the attacker does next.</p>
+  <table><thead><tr><th>What the attacker did</th><th class="number">Sessions</th></tr></thead><tbody>
+  <tr><td>Asked the server to pass on traffic</td><td class="number">{{ "{:,}".format(after.relayed) }}</td></tr>
+  <tr><td>Ran commands or downloaded files</td><td class="number">{{ "{:,}".format(after.commands) }}</td></tr>
+  <tr><td>Nothing recorded</td><td class="number">{{ "{:,}".format(after.idle) }}</td></tr>
+  </tbody></table>
+</section>
+<section>
+  <h2>Ports attackers wanted to reach</h2>
+  <p class="muted">Relaying hides the attacker behind this server. Port 25 is email.</p>
+  <table class="bars"><thead><tr><th>Port</th><th><span class="hidden">Share of the largest</span></th><th class="number">Requests</th></tr></thead><tbody>
+  {% for item in ports %}
+  <tr><td>{{ item.value }}</td>
+      <td class="track"><svg width="100%" height="12" aria-hidden="true"><rect class="bar" width="{{ item.percent }}%" height="12" rx="4"/><rect class="bar" width="{{ [item.percent, 3]|min }}%" height="12"/></svg></td>
+      <td class="number">{{ "{:,}".format(item.count) }}</td></tr>
+  {% else %}<tr><td colspan="3">None found.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+</div>
+
+<section>
+  <h2>Most active sessions</h2>
+  <p class="muted">Up to 50 sessions with an accepted login, starting with the most commands and downloads.</p>
+  <div class="scroll">
+  <table><thead><tr><th>Started</th><th>IP address</th><th class="number">Commands</th><th class="number">Downloads</th><th class="number">Relay requests</th><th></th></tr></thead><tbody>
+  {% for row in break_ins %}
+  <tr><td>{{ row.started_at[:16]|replace("T", " ") }}</td><td><code>{{ row.src_ip }}</code></td>
+      <td class="number">{{ row.commands }}</td><td class="number">{{ row.downloads }}</td><td class="number">{{ row.relays }}</td>
+      <td><a href="{{ url_for('session', session_id=row.id) }}">See session<span class="hidden"> from {{ row.src_ip }}</span></a></td></tr>
+  {% else %}<tr><td colspan="6">None yet.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<div class="grid two">
+<section>
+  <h2>Password guessing</h2>
+  <p class="muted">At least {{ rules.GUESS_LIMIT }} failed logins within {{ rules.GUESS_WINDOW.seconds // 60 }} minutes, using {{ rules.GUESS_PASSWORDS }} or more passwords.</p>
+  <table><thead><tr><th>IP address</th><th class="number">Most failures in the window</th></tr></thead><tbody>
+  {% for ip, count in guessers %}<tr><td><code>{{ ip }}</code></td><td class="number">{{ count }}</td></tr>
+  {% else %}<tr><td colspan="2">None found.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+<section>
+  <h2>Password spraying</h2>
+  <p class="muted">{{ rules.SPRAY_USERS }} or more usernames with {{ rules.SPRAY_PASSWORDS }} or fewer passwords.</p>
+  <table><thead><tr><th>IP address</th><th class="number">Usernames</th><th class="number">Passwords</th></tr></thead><tbody>
+  {% for ip, users, passwords in sprayers %}<tr><td><code>{{ ip }}</code></td><td class="number">{{ users }}</td><td class="number">{{ passwords }}</td></tr>
+  {% else %}<tr><td colspan="3">None found.</td></tr>{% endfor %}
+  </tbody></table>
+</section>
+</div>
+
+<section>
+  <h2>Shared SSH keys</h2>
+  <p class="muted">Keys that {{ rules.SHARED_KEY_IPS }} or more IP addresses tried to plant. One key suggests one group behind all of them.</p>
+  <div class="scroll">
+  <table><thead><tr><th>Key fingerprint</th><th class="number">IP addresses</th></tr></thead><tbody>
+  {% for key, count in shared_keys %}<tr><td><code>{{ key }}</code></td><td class="number">{{ count }}</td></tr>
+  {% else %}<tr><td colspan="2">None found.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+
+<section>
+  <h2>MITRE ATT&amp;CK techniques</h2>
+  <p class="muted">Matched with simple text patterns, so check the commands before relying on a match.</p>
+  <div class="scroll">
+  <table><thead><tr><th>Number</th><th>Technique</th><th class="number">IP addresses</th></tr></thead><tbody>
+  {% for number, name, count in techniques %}
+  <tr><td><a href="{{ number|attack_link }}">{{ number }}</a></td><td>{{ name }}</td><td class="number">{{ count }}</td></tr>
+  {% else %}<tr><td colspan="3">None found.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% endif %}
+{% endblock %}

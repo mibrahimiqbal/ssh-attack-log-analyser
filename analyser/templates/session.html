@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Session {{ session.id }}{% endblock %}
+{% block content %}
+<p><a href="{{ url_for('dashboard') }}">Back to the dashboard</a></p>
+<h1>Session from <code>{{ session.src_ip }}</code></h1>
+<p class="muted">Started {{ session.started_at[:19]|replace("T", " ") }} UTC
+{%- if session.duration is not none %}, lasted {{ "%.1f"|format(session.duration) }} seconds{% endif %}
+{%- if session.client_version %}, client <code>{{ session.client_version }}</code>{% endif %}</p>
+
+<section><h2>Commands</h2>
+{% if commands %}<div class="scroll"><table><thead><tr><th>Time</th><th>Command</th><th>Matching techniques</th></tr></thead><tbody>
+{% for time, command, techniques in commands %}
+<tr><td>{{ time[11:19] }}</td><td><code>{{ command|defang }}</code></td>
+<td>{% for number, name in techniques %}<a href="{{ number|attack_link }}">{{ number }}</a> {{ name }}{% if not loop.last %}<br>{% endif %}{% else %}None matched{% endfor %}</td></tr>
+{% endfor %}</tbody></table></div>{% else %}<p>None.</p>{% endif %}</section>
+
+{% if downloads %}<section><h2>Files downloaded</h2>
+<p class="muted">Links are broken on purpose (hxxp) so nobody opens one by accident.</p>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Link</th><th>SHA-256</th></tr></thead><tbody>
+{% for file in downloads %}<tr><td>{{ file.timestamp[11:19] }}</td><td>{% if file.url %}<code>{{ file.url|defang }}</code>{% else %}No link: typed or pasted in{% endif %}</td><td><code>{{ file.sha256 }}</code></td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+
+{% if relays %}<section><h2>Relay requests</h2>
+<p class="muted">Servers this attacker tried to reach through the decoy.</p>
+<div class="scroll"><table><thead><tr><th>Server</th><th>Port</th><th class="number">Requests</th></tr></thead><tbody>
+{% for relay in relays %}<tr><td><code>{{ relay.target|defang }}</code></td><td>{{ relay.port if relay.port is not none else "Unknown" }}</td><td class="number">{{ relay.count }}</td></tr>{% endfor %}
+</tbody></table></div></section>{% endif %}
+
+<section><h2>Logins tried</h2>
+<div class="scroll"><table><thead><tr><th>Time</th><th>Username</th><th>Password</th><th>Result</th></tr></thead><tbody>
+{% for login in logins %}<tr><td>{{ login.timestamp[11:19] }}</td><td><code>{{ login.username|defang }}</code></td><td>{% if login.password is none %}SSH key{% else %}<code>{{ login.password|defang or "(empty)" }}</code>{% endif %}</td><td>{{ "Accepted" if login.success else "Failed" }}</td></tr>
+{% else %}<tr><td colspan="4">None.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

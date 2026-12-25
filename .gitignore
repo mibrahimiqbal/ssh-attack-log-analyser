@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# Real attack logs, databases and reports stay on this computer.
+data/
+*.db
